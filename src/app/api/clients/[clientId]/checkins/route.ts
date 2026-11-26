@@ -473,19 +473,26 @@ export async function POST(
           );
         }
 
-        if (
-          trainerId &&
-          (
-            !assignedTrainerSnapshot?.exists ||
-            (assignedTrainer?.gymRole ??
-              assignedTrainer?.role) !== "trainer" ||
-            assignedTrainer?.gymId !== gymId
-          )
-        ) {
-          throw new CreateCheckinError(
-            409,
-            "Dodjela trenera nije dosljedna."
-          );
+        let ownerIsAssignedCoach = false;
+        if (trainerId) {
+          if (trainerId === str(gymData?.ownerId)) {
+            const owner = trainerId === uid
+              ? userData
+              : (await transaction.get(
+                  adminDb.collection("users").doc(trainerId)
+                )).data();
+            ownerIsAssignedCoach =
+              owner?.role === "gym_owner" && str(owner.gymId) === gymId;
+          }
+
+          const teamTrainerIsAssigned =
+            assignedTrainerSnapshot?.exists === true &&
+            (assignedTrainer?.gymRole ?? assignedTrainer?.role) === "trainer" &&
+            assignedTrainer?.gymId === gymId;
+
+          if (!ownerIsAssignedCoach && !teamTrainerIsAssigned) {
+            throw new CreateCheckinError(409, "Dodjela trenera nije dosljedna.");
+          }
         }
 
         const checkinRef = clientRef
@@ -518,8 +525,9 @@ export async function POST(
             message:
               `${clientName} je poslao novi check-in.`,
             type: "checkin",
-            link:
-              `/dashboard/trainer/klijenti/${encodeURIComponent(clientId)}?tab=checkin&checkinId=${checkinRef.id}`,
+            link: ownerIsAssignedCoach
+              ? `/dashboard/owner/clients/${encodeURIComponent(clientId)}`
+              : `/dashboard/trainer/klijenti/${encodeURIComponent(clientId)}?tab=checkin&checkinId=${checkinRef.id}`,
             read: false,
             createdAt: FieldValue.serverTimestamp(),
           });
