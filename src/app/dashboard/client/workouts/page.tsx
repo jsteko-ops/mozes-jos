@@ -13,6 +13,7 @@ import {
 } from "firebase/auth";
 
 import RoleGuard from "@/components/auth/RoleGuard";
+import WorkoutSessions from "@/components/workouts/WorkoutSessions";
 
 import {
   auth,
@@ -760,6 +761,7 @@ export default function ClientWorkoutsPage() {
                           key={
                             workout.id
                           }
+                          clientId={client.id}
                           workout={
                             workout
                           }
@@ -783,9 +785,11 @@ export default function ClientWorkoutsPage() {
 
 
 function WorkoutCard({
+  clientId,
   workout,
   index,
 }: {
+  clientId: string;
   workout: Workout;
   index: number;
 }) {
@@ -851,6 +855,7 @@ function WorkoutCard({
           <p className="mt-5 text-xs font-bold text-[#667085]">
             Zadnja izmjena: {formatDate(workout.updatedAt || workout.createdAt)}
           </p>
+          <WorkoutSessions clientId={clientId} workoutId={workout.id} canLog />
         </div>
       )}
       <div className="h-1 bg-gradient-to-r from-[#C8D52B] via-[#16A6A1] to-transparent" />

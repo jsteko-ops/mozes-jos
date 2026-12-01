@@ -42,9 +42,14 @@ export async function DELETE(request: Request, context: Context) {
     const access = await nutritionAccess(request, clientId, true);
     if (access.ok === false) return reply({ error: access.error }, access.status);
     const ref = adminDb.collection("clients").doc(clientId).collection("workouts").doc(workoutId);
-    const existing = await ref.get();
-    if (!existing.exists) return reply({ error: "Plan nije pronađen." }, 404);
-    await ref.delete();
+    const status = await adminDb.runTransaction(async (transaction) => {
+      if (!(await transaction.get(ref)).exists) return 404;
+      if (!(await transaction.get(ref.collection("sessions").limit(1))).empty) return 409;
+      transaction.delete(ref);
+      return 200;
+    });
+    if (status === 404) return reply({ error: "Plan nije pronađen." }, 404);
+    if (status === 409) return reply({ error: "Plan ima evidentirane treninge i nije ga moguće obrisati." }, 409);
     return reply({ ok: true });
   } catch (error) {
     console.error("Workout DELETE error:", error);

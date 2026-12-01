@@ -1,5 +1,7 @@
 "use client";
 
+import WorkoutSessions from "@/components/workouts/WorkoutSessions";
+
 import {
   useEffect,
   useState,
@@ -942,6 +944,7 @@ export default function ClientPlans({
                     >
                       {plan.exercises}
                     </div>
+                    <WorkoutSessions clientId={clientId} workoutId={plan.id} />
 
 
                     <div
