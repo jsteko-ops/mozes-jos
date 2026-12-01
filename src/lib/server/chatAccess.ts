@@ -4,7 +4,7 @@ export type ChatAccessResult =
   | { ok: false; error: string; status: number }
   | { ok: true; uid: string; role: "trainer" | "client"; gymId: string; trainerId: string; clientId: string };
 
-const fail = (error: string, status: number): ChatAccessResult => ({ ok: false, error, status });
+const fail = (error: string, status: number): Extract<ChatAccessResult, { ok: false }> => ({ ok: false, error, status });
 const str = (value: unknown): string => typeof value === "string" ? value.trim() : "";
 export function validChatId(value: string): boolean {
   return value.length > 0 && value.length <= 128 && value !== "." && value !== ".." && !value.includes("/") && !value.includes("\\");
@@ -78,7 +78,14 @@ export async function authorizeChatPair(request: Request, trainerId: string, cli
   return { ok: true, uid, role: uid === trainerId ? "trainer" : "client", gymId, trainerId, clientId };
 }
 
-export async function authorizeExistingChat(request: Request, chatId: string): Promise<ChatAccessResult> {
+type ExistingChatAccessResult =
+  | Extract<ChatAccessResult, { ok: false }>
+  | (Extract<ChatAccessResult, { ok: true }> & { revision: string });
+
+export async function authorizeExistingChat(
+  request: Request,
+  chatId: string
+): Promise<ExistingChatAccessResult> {
   if (!validChatId(chatId)) return fail("Neispravan razgovor.", 400);
   const chat = await adminDb.collection("chats").doc(chatId).get();
   if (!chat.exists) return fail("Razgovor nije pronađen.", 404);
@@ -86,8 +93,11 @@ export async function authorizeExistingChat(request: Request, chatId: string): P
   const clientId = str(chat.data()?.clientId);
   if (chatId !== `${trainerId}_${clientId}`) return fail("Neispravan razgovor.", 403);
   const access = await authorizeChatPair(request, trainerId, clientId);
-  if (access.ok === true && chat.data()?.gymId && chat.data()?.gymId !== access.gymId) {
+  if (access.ok === false) return access;
+  if (chat.data()?.gymId && chat.data()?.gymId !== access.gymId) {
     return fail("Pristup nije dopušten.", 403);
   }
-  return access;
+  const updated = chat.updateTime;
+  const revision = updated ? `${updated.seconds}.${updated.nanoseconds}` : "";
+  return { ...access, revision };
 }

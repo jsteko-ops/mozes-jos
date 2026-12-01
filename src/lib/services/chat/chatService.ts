@@ -10,18 +10,25 @@ async function request(url: string, method: "GET" | "POST", body?: object): Prom
   if (!response.ok) throw new Error(result?.error || "Razgovor nije dostupan.");
   return result;
 }
-function poll<T>(loader: () => Promise<T>, callback: (items: T) => void): () => void {
+function poll<T>(
+  loader: () => Promise<T | undefined>,
+  callback: (items: T) => void,
+  intervalMs = 120000
+): () => void {
   let stopped = false, busy = false;
   async function refresh() {
     if (stopped || busy) return;
-    if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+    if (document.visibilityState === "hidden" || !navigator.onLine) return;
     busy = true;
-    try { const result = await loader(); if (!stopped) callback(result); }
+    try {
+      const result = await loader();
+      if (!stopped && result !== undefined) callback(result);
+    }
     catch (error) { if (!stopped) console.error("Chat dohvat:", error); }
     finally { busy = false; }
   }
   void refresh();
-  const interval = setInterval(() => void refresh(), 120000);
+  const interval = setInterval(() => void refresh(), intervalMs);
   const refreshOnReturn = () => void refresh();
   window.addEventListener("mj-chat-changed", refreshOnReturn);
   window.addEventListener("focus", refreshOnReturn);
@@ -50,11 +57,13 @@ export async function sendMessage(chatId: string, senderId: string, text: string
   await request(`/api/chat/${encodeURIComponent(chatId)}`, "POST", { action: "send", text });
   changed();
 }
-export async function getMessages(chatId: string): Promise<any[]> {
-  const result = await request(`/api/chat/${encodeURIComponent(chatId)}`, "GET");
-  if (!Array.isArray(result.messages)) throw new Error("Neispravan odgovor za poruke.");
+async function loadMessages(chatId: string, revision = "") {
+  const path = `/api/chat/${encodeURIComponent(chatId)}`;
+  const result = await request(revision ? `${path}?revision=${encodeURIComponent(revision)}` : path, "GET");
+  if (revision && result?.unchanged === true) return undefined;
+  if (!Array.isArray(result?.messages)) throw new Error("Neispravan odgovor za poruke.");
   // Firestore Timestamp compatibility for the existing ChatMessages component.
-  return result.messages.map((message: any) => {
+  const messages = result.messages.map((message: any) => {
     if (typeof message.createdAt !== "string") return message;
     const parsed = new Date(message.createdAt);
     if (!Number.isFinite(parsed.getTime())) return { ...message, createdAt: null };
@@ -65,9 +74,19 @@ export async function getMessages(chatId: string): Promise<any[]> {
       toMillis: () => parsed.getTime(),
     } };
   });
+  return { messages, revision: typeof result.revision === "string" ? result.revision : "" };
+}
+export async function getMessages(chatId: string): Promise<any[]> {
+  return (await loadMessages(chatId))?.messages ?? [];
 }
 export function listenMessages(chatId: string, callback: (messages: any[]) => void) {
-  return poll(() => getMessages(chatId), callback);
+  let revision = "";
+  return poll(async () => {
+    const result = await loadMessages(chatId, revision);
+    if (!result) return undefined;
+    revision = result.revision;
+    return result.messages;
+  }, callback, 10000);
 }
 async function myChats(): Promise<Chat[]> {
   const result = await request("/api/chat/list", "GET");

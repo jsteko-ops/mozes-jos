@@ -404,7 +404,7 @@ export default function OwnerClientsPage() {
                     text-red-800
                   "
                 >
-                  DoĹˇlo je do problema
+                  Došlo je do problema
                 </p>
 
 
@@ -467,7 +467,7 @@ export default function OwnerClientsPage() {
                   text-[#15171A]
                 "
               >
-                JoĹˇ nema klijenata
+                Još nema klijenata
               </h2>
 
 
@@ -481,7 +481,7 @@ export default function OwnerClientsPage() {
                   text-[#667085]
                 "
               >
-                Klijenta moĹľeĹˇ dodati
+                Klijenta možeš dodati
                 putem glavnog Owner
                 dashboarda koristeći
                 njegovu email adresu.

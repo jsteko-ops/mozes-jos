@@ -41,6 +41,10 @@ export async function GET(request: Request, context: Context) {
     const { chatId } = await context.params;
     const access = await authorizeExistingChat(request, chatId);
     if (access.ok === false) return reply({ error: access.error }, access.status);
+    const knownRevision = new URL(request.url).searchParams.get("revision");
+    if (access.revision && knownRevision === access.revision) {
+      return reply({ unchanged: true });
+    }
     const snap = await adminDb.collection("chats").doc(chatId).collection("messages")
       .orderBy("createdAt", "desc").limit(250).get();
     const messages = snap.docs.map((doc) => {
@@ -53,7 +57,7 @@ export async function GET(request: Request, context: Context) {
           ? data.createdAt.toDate().toISOString() : null,
       };
     }).reverse();
-    return reply({ messages });
+    return reply({ messages, revision: access.revision });
   } catch (error) {
     console.error("Chat messages GET:", error);
     return reply({ error: "Poruke nije moguće učitati." }, 500);
