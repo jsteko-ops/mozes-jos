@@ -72,6 +72,8 @@ export default function ClientWorkoutsPage() {
     useState("");
 
 
+  const [offline, setOffline] = useState(false);
+
   const sortedWorkouts =
     useMemo(
       () =>
@@ -93,73 +95,73 @@ export default function ClientWorkoutsPage() {
     let stopPolling: (() => void) | null = null;
     let generation = 0;
 
-    const unsubscribeAuth = onAuthStateChanged(auth, async (user) => {
+    const unsubscribeAuth = onAuthStateChanged(auth, (user) => {
       generation++;
       const current = generation;
       stopPolling?.();
       stopPolling = null;
+      setClient(null);
+      setWorkouts([]);
+      setError("");
+      setLoading(Boolean(user));
+      if (!user) return;
 
-      if (!user) {
-        if (!cancelled) {
-          setClient(null);
-          setWorkouts([]);
-          setError("");
-          setLoading(false);
-        }
-        return;
-      }
+      let profile: ClientProfile | null = null;
+      let busy = false;
+      const isCurrent = () => !cancelled && current === generation;
 
-      try {
-        setLoading(true);
-        setError("");
-        if (!user.email) throw new Error("Tvoj korisnički račun nema email adresu.");
-        const foundClient = await getClientByEmail(user.email);
-        if (cancelled || current !== generation) return;
-        if (!foundClient) {
-          setClient(null);
-          setWorkouts([]);
-          setError("Klijentski profil nije pronađen. Obrati se svom treneru.");
+      const refresh = async () => {
+        if (!isCurrent() || busy || document.visibilityState === "hidden") return;
+        if (!navigator.onLine) {
           setLoading(false);
           return;
         }
-        const clientData = foundClient as ClientProfile;
-        setClient(clientData);
-        let busy = false;
-        let stopped = false;
-        const refresh = async () => {
-          if (cancelled || stopped || busy || current !== generation) return;
-          busy = true;
-          try {
-            const data = await getWorkouts(clientData.id);
-            if (!cancelled && !stopped && current === generation) {
-              setWorkouts(data);
-              setError("");
-              setLoading(false);
-            }
-          } catch (loadError) {
-            if (!cancelled && !stopped && current === generation) {
-              setError(loadError instanceof Error ? loadError.message :
-                "Trening planove trenutno nije moguće učitati.");
-              setLoading(false);
-            }
-          } finally {
-            busy = false;
+
+        busy = true;
+        try {
+          if (!profile) {
+            if (!user.email) throw new Error("Tvoj korisnički račun nema email adresu.");
+            const foundClient = await getClientByEmail(user.email);
+            if (!isCurrent()) return;
+            if (!foundClient) throw new Error("Klijentski profil nije pronađen. Obrati se svom treneru.");
+            profile = foundClient;
+            setClient(profile);
           }
-        };
-        await refresh();
-        if (cancelled || current !== generation) return;
-        const interval = setInterval(() => void refresh(), 8000);
-        stopPolling = () => { stopped = true; clearInterval(interval); };
-      } catch (loadError) {
-        if (!cancelled && current === generation) {
-          setError(loadError instanceof Error ? loadError.message :
-            "Trening planove trenutno nije moguće učitati.");
-          setLoading(false);
+          const data = await getWorkouts(profile.id);
+          if (!isCurrent()) return;
+          setWorkouts(data);
+          setError("");
+        } catch (loadError) {
+          if (isCurrent() && navigator.onLine) {
+            setError(loadError instanceof Error ? loadError.message :
+              "Trening planove trenutno nije moguće učitati.");
+          }
+        } finally {
+          busy = false;
+          if (isCurrent()) setLoading(false);
         }
-      }
+      };
+
+      const refreshWhenAvailable = () => void refresh();
+      const interval = setInterval(refreshWhenAvailable, 60000);
+      window.addEventListener("online", refreshWhenAvailable);
+      document.addEventListener("visibilitychange", refreshWhenAvailable);
+      stopPolling = () => {
+        clearInterval(interval);
+        window.removeEventListener("online", refreshWhenAvailable);
+        document.removeEventListener("visibilitychange", refreshWhenAvailable);
+      };
+      refreshWhenAvailable();
     });
 
+    const updateConnection = () => setOffline(!navigator.onLine);
+    updateConnection();
+    window.addEventListener("online", updateConnection);
+    window.addEventListener("offline", updateConnection);
+
     return () => {
+      window.removeEventListener("online", updateConnection);
+      window.removeEventListener("offline", updateConnection);
       cancelled = true;
       generation++;
       unsubscribeAuth();
@@ -381,6 +383,14 @@ export default function ClientWorkoutsPage() {
         )}
 
 
+        {offline && (
+          <p role="status" className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">
+            {workouts.length
+              ? "Nema internetske veze. Prikazani su zadnje učitani planovi."
+              : "Nema internetske veze. Za učitavanje plana potrebna je veza."}
+          </p>
+        )}
+
         {/* ERROR */}
 
         {!loading &&
@@ -450,6 +460,7 @@ export default function ClientWorkoutsPage() {
 
         {!loading &&
           !error &&
+          (!offline || workouts.length > 0) &&
           client && (
             <>
 

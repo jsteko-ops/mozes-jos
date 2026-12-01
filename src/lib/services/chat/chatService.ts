@@ -22,11 +22,18 @@ function poll<T>(loader: () => Promise<T>, callback: (items: T) => void): () => 
   }
   void refresh();
   const interval = setInterval(() => void refresh(), 120000);
-  const manual = () => void refresh();
-  if (typeof window !== "undefined") window.addEventListener("mj-chat-changed", manual);
+  const refreshOnReturn = () => void refresh();
+  window.addEventListener("mj-chat-changed", refreshOnReturn);
+  window.addEventListener("focus", refreshOnReturn);
+  window.addEventListener("online", refreshOnReturn);
+  document.addEventListener("visibilitychange", refreshOnReturn);
   return () => {
-    stopped = true; clearInterval(interval);
-    if (typeof window !== "undefined") window.removeEventListener("mj-chat-changed", manual);
+    stopped = true;
+    clearInterval(interval);
+    window.removeEventListener("mj-chat-changed", refreshOnReturn);
+    window.removeEventListener("focus", refreshOnReturn);
+    window.removeEventListener("online", refreshOnReturn);
+    document.removeEventListener("visibilitychange", refreshOnReturn);
   };
 }
 function changed() {
